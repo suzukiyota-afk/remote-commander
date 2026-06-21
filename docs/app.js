@@ -504,6 +504,63 @@
     return '◆';
   }
 
+  // ------- skill categories (grouping for the "all" view) -------
+  // Ordered list; first matching rule wins in categoryOf().
+  const CATEGORIES = [
+    { id: 'media',    ja: 'メディア生成',     icon: '⏺' },
+    { id: 'research', ja: 'リサーチ',         icon: '⟡' },
+    { id: 'docs',     ja: '資料・コンテンツ', icon: '▤' },
+    { id: 'comms',    ja: '連絡・SNS',        icon: '⊚' },
+    { id: 'agent',    ja: 'エージェント',     icon: '✦' },
+    { id: 'skills',   ja: 'スキル・設定',     icon: '⎘' },
+    { id: 'work',     ja: '仕事・業務',       icon: '▦' },
+    { id: 'dev',      ja: '開発',             icon: '⌁' },
+    { id: 'other',    ja: 'その他',           icon: '◆' },
+  ];
+  const CAT_RULES = [
+    [/fal-ai|manim|remotion|video|videodb|ui-demo/i,                                              'media'],
+    [/research|market|competitive|deep-research|exa-search|search-first|lead-intel|investor/i,    'research'],
+    [/ppt|slides?|frontend-design|frontend-slides|frontend-patterns|liquid-glass|dashboard|code-tour|article-writing|brand-voice|content-engine|\bseo\b/i, 'docs'],
+    [/email-ops|messages-ops|slack|instagram|twitter|x-api|crosspost|form-outreach|bg-sync|social-graph|connections-optimizer|unified-notifications/i, 'comms'],
+    [/agent|autonomous|continuous-agent|continuous-learning|council|team-builder|devfleet|dmux|blueprint|ralphinho|santa-loop|nanoclaw|eval-harness|enterprise-agent|introspection|harness/i, 'agent'],
+    [/skill-creator|skill-stocktake|configure-ecc|ecc-tools|hookify|workspace-surface|api-connector|automation-audit/i, 'skills'],
+    [/expense|kamiya|smarthr|payslip|kadou|onenote|tico|outlook|billing|finance|customer|carrier|customs|energy|inventory|logistics|production|returns|quality|trade|procurement|demand|nonconformance|reverse|knowledge-ops|google-workspace|trello|jira|github-ops|terminal-ops|visa-doc|project-flow/i, 'work'],
+    [/python|typescript|golang|rust|kotlin|swift|dart|flutter|java|\bphp\b|laravel|perl|csharp|cpp|dotnet|django|spring|jpa|nestjs|backend|frontend|database|postgres|clickhouse|docker|deploy|migration|api-design|mcp|prompt|claude-api|cost|token|compact|iterative-retrieval|tdd|test|e2e|verif|review|security|compliance|hipaa|phi|defi|evm|keccak|regex|coding-standards|data-scraper|nutrient|foundation-models|compose|android|product-capability/i, 'dev'],
+  ];
+  function categoryOf(name) {
+    for (const [re, id] of CAT_RULES) if (re.test(name)) return id;
+    return 'other';
+  }
+
+  // Build one skill button (shared by pinned / filtered / grouped views).
+  function makeSkillBtn(s) {
+    const meta = pinnedByName[s.name];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'skill-btn' + (meta ? ' pinned' : '');
+    btn.title = `/${s.name}${s.description ? '\n' + s.description : ''}`;
+    if (meta) {
+      btn.innerHTML = `<span class="sb-icon">${iconFor(s.name)}</span><span class="sb-name ja">${esc(meta.ja)}</span>`;
+    } else {
+      const ja = subtitleFor(s.name, s.description);
+      const hasJa = !!JA_ONELINE[s.name];
+      btn.innerHTML = `
+        <span class="sb-icon">${iconFor(s.name)}</span>
+        <span class="sb-name ${hasJa ? 'ja' : ''}">${esc(ja || s.name)}</span>
+        ${hasJa ? `<span class="sb-sub">${esc(s.name)}</span>` : ''}
+      `;
+    }
+    btn.addEventListener('click', () => {
+      const cur = promptEl.value;
+      const needsSpace = cur && !cur.endsWith(' ');
+      promptEl.value = (needsSpace ? cur + ' ' : cur) + '/' + s.name + ' ';
+      promptEl.focus();
+      autosize();
+      drawer.classList.remove('open');
+    });
+    return btn;
+  }
+
   state.skills = [];
   state.showAll = false;
 
@@ -517,50 +574,50 @@
     } catch {}
   }
 
+  function renderCatHeader(cat, count) {
+    const h = document.createElement('div');
+    h.className = 'skill-cat';
+    h.innerHTML =
+      `<span class="sc-icon">${cat.icon}</span>` +
+      `<span class="sc-label">${esc(cat.ja)}</span>` +
+      `<span class="sc-count">${count}</span>`;
+    skillGrid.appendChild(h);
+  }
+
   function renderSkills(filter) {
     const q = (filter || '').trim().toLowerCase();
     skillGrid.innerHTML = '';
-    let items;
+
+    // Filtered search → flat list.
     if (q) {
-      items = state.skills.filter((s) =>
+      const items = state.skills.filter((s) =>
         s.name.toLowerCase().includes(q) ||
-        (s.description || '').toLowerCase().includes(q));
-    } else if (state.showAll) {
-      items = state.skills;
-    } else {
+        (s.description || '').toLowerCase().includes(q)).slice(0, 250);
+      for (const s of items) skillGrid.appendChild(makeSkillBtn(s));
+      return;
+    }
+
+    // Pinned view → flat list in PINNED order.
+    if (!state.showAll) {
       const names = new Set(state.skills.map((s) => s.name));
-      items = PINNED.filter((p) => names.has(p.name)).map((p) => ({
+      const items = PINNED.filter((p) => names.has(p.name)).map((p) => ({
         name: p.name, description: (state.skills.find((s) => s.name === p.name) || {}).description,
       }));
+      for (const s of items) skillGrid.appendChild(makeSkillBtn(s));
+      return;
     }
-    for (const s of items.slice(0, 250)) {
-      const meta = pinnedByName[s.name];
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'skill-btn' + (meta ? ' pinned' : '');
-      btn.title = `/${s.name}${s.description ? '\n' + s.description : ''}`;
-      if (meta) {
-        // Pinned: single line Japanese verb label
-        btn.innerHTML = `<span class="sb-icon">${iconFor(s.name)}</span><span class="sb-name ja">${esc(meta.ja)}</span>`;
-      } else {
-        // Non-pinned: Japanese one-liner (what it does) + small slug underneath
-        const ja = subtitleFor(s.name, s.description);
-        const hasJa = !!JA_ONELINE[s.name];
-        btn.innerHTML = `
-          <span class="sb-icon">${iconFor(s.name)}</span>
-          <span class="sb-name ${hasJa ? 'ja' : ''}">${esc(ja || s.name)}</span>
-          ${hasJa ? `<span class="sb-sub">${esc(s.name)}</span>` : ''}
-        `;
-      }
-      btn.addEventListener('click', () => {
-        const cur = promptEl.value;
-        const needsSpace = cur && !cur.endsWith(' ');
-        promptEl.value = (needsSpace ? cur + ' ' : cur) + '/' + s.name + ' ';
-        promptEl.focus();
-        autosize();
-        drawer.classList.remove('open');
-      });
-      skillGrid.appendChild(btn);
+
+    // All view → grouped by category with section headers.
+    const byCat = {};
+    for (const s of state.skills) (byCat[categoryOf(s.name)] ||= []).push(s);
+    for (const cat of CATEGORIES) {
+      const list = byCat[cat.id];
+      if (!list || !list.length) continue;
+      // Pinned first, then alphabetical, within each category.
+      list.sort((a, b) =>
+        (!!pinnedByName[b.name] - !!pinnedByName[a.name]) || a.name.localeCompare(b.name));
+      renderCatHeader(cat, list.length);
+      for (const s of list) skillGrid.appendChild(makeSkillBtn(s));
     }
   }
   skillSearch.addEventListener('input', () => renderSkills(skillSearch.value));
